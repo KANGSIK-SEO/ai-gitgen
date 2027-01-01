@@ -8,11 +8,12 @@ import pytest
 
 import main
 
-# 1
-
 
 def test_mask():
-    t = "key=sk-abcdefghijklmnopqrst a@b.com 010-1234-5678 password = hunter2222"
+    t = (
+        "key=sk-abcdefghijklmnopqrst a@b.com 010-1234-5678 "
+        "password = hunter2222"
+    )
     m = main.mask(t)
     assert (
         "sk-abc" not in m

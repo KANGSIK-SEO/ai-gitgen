@@ -7,7 +7,6 @@ git push, PR 생성 같은 원격 반영은 하지 않는다.
 
 from __future__ import annotations
 
-# 12345
 import argparse
 import json
 import os
@@ -20,9 +19,8 @@ from datetime import datetime, timezone
 
 # ---- 모델 정책: solar-pro3 외 모델은 과금되므로 사용 금지 -------------------
 ALLOWED_MODEL = "solar-pro3"
-MODEL_FREE_UNTIL = datetime(
-    2027, 4, 1, tzinfo=timezone.utc
-)  # 이후 모든 모델 무효
+# 이후 모든 모델 무효
+MODEL_FREE_UNTIL = datetime(2027, 4, 1, tzinfo=timezone.utc)
 API_URL = "https://api.upstage.ai/v1/chat/completions"
 KEY_ENVS = ("UPSTAGE_API_KEY", "AI_API_KEY")
 
@@ -37,7 +35,8 @@ SAFE_MAX_LINES = 200
 MASK_PATTERNS = [
     (
         re.compile(
-            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?"
+            r"-----END [A-Z ]*PRIVATE KEY-----"
         ),
         "[MASKED_PRIVATE_KEY]",
     ),
@@ -48,7 +47,8 @@ MASK_PATTERNS = [
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[MASKED_AWS_KEY]"),
     (
         re.compile(
-            r"(?i)\b(api[_-]?key|secret|token|passwd|password)\b(\s*[:=]\s*)(['\"]?)[^\s'\"]{6,}\3"
+            r"(?i)\b(api[_-]?key|secret|token|passwd|password)\b"
+            r"(\s*[:=]\s*)(['\"]?)[^\s'\"]{6,}\3"
         ),
         r"\1\2[MASKED]",
     ),
@@ -59,30 +59,27 @@ MASK_PATTERNS = [
 
 
 class GenError(Exception):
-    pass
-
-
-# 34534
+    """사용자에게 이유를 알리고 끝내야 하는 오류."""
 
 
 def info(msg):
+    """진행 상황을 [INFO]로 출력한다."""
     print(f"[INFO] {msg}")
 
 
 def done(msg):
+    """완료 안내를 [DONE]으로 출력한다."""
     print(f"[DONE] {msg}")
 
 
 def error(msg):
+    """오류를 [ERROR]로 표준 오류(stderr)에 출력한다."""
     print(f"[ERROR] {msg}", file=sys.stderr)
 
 
-# ㅇㄴㅎ
-# 1
-# 1
-# 1
 # ---- Git ------------------------------------------------------------------
 def run_git(*args: str) -> str:
+    """받은 인자로 git을 실행해 출력을 반환한다. 실패하면 GenError."""
     try:
         r = subprocess.run(
             ["git", *args],
@@ -91,14 +88,18 @@ def run_git(*args: str) -> str:
             encoding="utf-8",
             errors="replace",
         )
-    except FileNotFoundError:
-        raise GenError("git 명령을 찾을 수 없습니다. Git을 설치하세요.")
+    except FileNotFoundError as e:
+        raise GenError("git 명령을 찾을 수 없습니다. Git을 설치하세요.") from e
     if r.returncode != 0:
         raise GenError(f"git {' '.join(args)} 실패: {r.stderr.strip()}")
     return r.stdout
 
 
 def collect_git():
+    """현재 저장소의 (status, diff, 브랜치 이름)을 모은다.
+
+    첫 커밋 전이면 HEAD가 없으므로 staged와 unstaged diff를 이어 붙인다.
+    """
     if run_git("rev-parse", "--is-inside-work-tree").strip() != "true":
         raise GenError("Git 저장소가 아닙니다. 프로젝트 루트에서 실행하세요.")
     status = run_git("status", "--porcelain")
@@ -119,6 +120,7 @@ def collect_git():
 
 # ---- 안전 모드 -------------------------------------------------------------
 def mask(text: str) -> str:
+    """비밀번호, API 키, 이메일, 전화번호 등을 가린다."""
     for pat, rep in MASK_PATTERNS:
         text = pat.sub(rep, text)
     return text
@@ -148,7 +150,7 @@ COMMIT_SYSTEM = f"""너는 시니어 개발자다. 주어진 git status/diff로 
 규칙:
 - 첫 줄: Conventional Commits 형식 '<type>: <제목>' (type: feat/fix/docs/refactor/test/chore). {COMMIT_TITLE_RECOMMENDED}자 이내 권장, 최대 {COMMIT_TITLE_MAX}자.
 - 빈 줄 후 본문: 핵심 변경 1~3개를 '- ' 불릿으로, 변경된 파일/모듈을 1~3개 언급.
-- diff에 없는 내용은 지어내지 않는다. 마크다운 코드펜스, 설명, 인사말 없이 커밋 메시지만 출력한다."""
+- diff에 없는 내용은 지어내지 않는다. 마크다운 코드펜스, 설명, 인사말 없이 커밋 메시지만 출력한다."""  # noqa: E501
 
 PR_SYSTEM = f"""너는 시니어 개발자다. 주어진 git status/diff로 Pull Request 초안을 한국어로 작성한다.
 출력 형식(정확히 준수, 다른 텍스트 금지):
@@ -160,10 +162,11 @@ BODY:
 - ...
 ## How to Test
 - ...
-규칙: 세 섹션 모두 최소 1개 '- ' 불릿. diff에 없는 내용은 지어내지 않는다. 코드펜스 금지."""
+규칙: 세 섹션 모두 최소 1개 '- ' 불릿. diff에 없는 내용은 지어내지 않는다. 코드펜스 금지."""  # noqa: E501
 
 
 def build_user_prompt(status, diff, branch, note, truncated):
+    """브랜치, status, 메모, diff를 한 프롬프트로 합친다."""
     parts = [
         f"현재 브랜치: {branch}",
         f"[git status --porcelain]\n{status.strip()}",
@@ -178,19 +181,24 @@ def build_user_prompt(status, diff, branch, note, truncated):
 
 # ---- API -------------------------------------------------------------------
 def ensure_model_allowed(model: str):
+    """무료 기간과 허용된 모델인지 확인한다. 아니면 GenError."""
     if datetime.now(timezone.utc) >= MODEL_FREE_UNTIL:
         raise GenError(
-            "2027-04 이후에는 모든 모델이 유료이므로 실행이 차단됩니다(과금 방지)."
+            "2027-04 이후에는 모든 모델이 유료이므로 "
+            "실행이 차단됩니다(과금 방지)."
         )
     if model != ALLOWED_MODEL:
         raise GenError(
-            f"'{model}' 모델은 과금될 수 있어 사용할 수 없습니다. {ALLOWED_MODEL}만 허용됩니다."
+            f"'{model}' 모델은 과금될 수 있어 사용할 수 없습니다. "
+            f"{ALLOWED_MODEL}만 허용됩니다."
         )
 
 
-# sdljf
 def load_dotenv():
-    """스크립트 폴더 또는 ~/Desktop/.env에서 키를 읽는다(이미 설정된 환경변수가 우선)."""
+    """스크립트 폴더 또는 ~/Desktop/.env에서 키를 읽는다.
+
+    이미 설정된 환경변수가 우선한다.
+    """
     paths = [
         os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"),
         os.path.expanduser("~/Desktop/.env"),
@@ -198,28 +206,33 @@ def load_dotenv():
     for path in paths:
         if not os.path.exists(path):
             continue
-        for line in open(path, encoding="utf-8", errors="ignore"):
-            line = line.strip()
-            if line.startswith("UPSTAGE_API_KEY=") or line.startswith(
-                "AI_API_KEY="
-            ):
-                k, v = line.split("=", 1)
-                if v.strip():
-                    os.environ.setdefault(k, v.strip().strip("'\""))
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith(("UPSTAGE_API_KEY=", "AI_API_KEY=")):
+                    k, v = line.split("=", 1)
+                    if v.strip():
+                        os.environ.setdefault(k, v.strip().strip("'\""))
 
 
 def get_api_key() -> str:
+    """환경변수에서 API 키를 찾는다. 없으면 GenError."""
     load_dotenv()
     for name in KEY_ENVS:
         v = os.environ.get(name, "").strip()
         if v:
             return v
     raise GenError(
-        'UPSTAGE_API_KEY 환경변수가 설정되지 않았습니다.\n## 예) export UPSTAGE_API_KEY="YOUR_KEY"'
+        "UPSTAGE_API_KEY 환경변수가 설정되지 않았습니다.\n"
+        '## 예) export UPSTAGE_API_KEY="YOUR_KEY"'
     )
 
 
 def call_api(messages, model, temperature, max_tokens, timeout=120) -> str:
+    """Upstage API를 한 번 호출해 답변 텍스트를 반환한다.
+
+    네트워크, 인증, 형식 오류는 모두 GenError로 바꾼다.
+    """
     ensure_model_allowed(model)
     key = get_api_key()
     body = json.dumps(
@@ -251,26 +264,28 @@ def call_api(messages, model, temperature, max_tokens, timeout=120) -> str:
             if e.code == 429
             else ""
         )
-        raise GenError(f"API 오류 HTTP {e.code}{hint}: {detail}")
+        raise GenError(f"API 오류 HTTP {e.code}{hint}: {detail}") from e
     except urllib.error.URLError as e:
-        raise GenError(f"네트워크 오류: {e.reason}")
-    except TimeoutError:
-        raise GenError("API 응답 시간 초과")
-    except json.JSONDecodeError:
-        raise GenError("API 응답을 해석할 수 없습니다.")
+        raise GenError(f"네트워크 오류: {e.reason}") from e
+    except TimeoutError as e:
+        raise GenError("API 응답 시간 초과") from e
+    except json.JSONDecodeError as e:
+        raise GenError("API 응답을 해석할 수 없습니다.") from e
     try:
         return data["choices"][0]["message"]["content"].strip()
-    except (KeyError, IndexError, TypeError):
-        raise GenError(f"예상치 못한 API 응답 형식: {str(data)[:200]}")
+    except (KeyError, IndexError, TypeError) as e:
+        raise GenError(f"예상치 못한 API 응답 형식: {str(data)[:200]}") from e
 
 
-# ---- 검증 / 후처리 ------------------------------------------------------------
+# ---- 검증 / 후처리 ----------------------------------------------------------
 def strip_fence(text: str) -> str:
+    """답변을 감싼 마크다운 코드펜스(```)를 벗긴다."""
     text = re.sub(r"^```\w*\n|\n```$", "", text.strip())
     return text.strip()
 
 
 def validate_commit(msg: str) -> list[str]:
+    """커밋 메시지의 문제 목록을 반환한다. 비어 있으면 통과."""
     problems = []
     title = msg.splitlines()[0] if msg.strip() else ""
     if not title:
@@ -283,6 +298,7 @@ def validate_commit(msg: str) -> list[str]:
 
 
 def parse_pr(text: str):
+    """답변에서 TITLE과 BODY 부분을 나눈다."""
     m = re.search(r"TITLE:\s*(.+)", text)
     title = m.group(1).strip() if m else ""
     b = re.search(r"BODY:\s*\n?([\s\S]*)", text)
@@ -290,7 +306,20 @@ def parse_pr(text: str):
     return title, body
 
 
+def _find_section(body: str, sec: str):
+    """본문에서 '## sec' 제목부터 다음 섹션 직전까지를 찾는다."""
+    return re.search(
+        rf"(?mi)^##\s*{re.escape(sec)}\s*$([\s\S]*?)(?=^##\s|\Z)", body
+    )
+
+
+def _has_bullet(text: str) -> bool:
+    """내용이 있는 불릿(- 또는 *) 줄이 하나라도 있는지 확인한다."""
+    return re.search(r"(?m)^\s*[-*]\s+\S", text) is not None
+
+
 def validate_pr(title: str, body: str) -> list[str]:
+    """PR 제목과 본문의 문제 목록을 반환한다. 비어 있으면 통과."""
     problems = []
     if not title or "\n" in title:
         problems.append("PR 제목은 1줄이어야 합니다")
@@ -299,39 +328,38 @@ def validate_pr(title: str, body: str) -> list[str]:
             f"PR 제목이 {len(title)}자로 {PR_TITLE_MAX}자를 초과합니다"
         )
     for sec in PR_SECTIONS:
-        m = re.search(
-            rf"(?mi)^##\s*{re.escape(sec)}\s*$([\s\S]*?)(?=^##\s|\Z)", body
-        )
+        m = _find_section(body, sec)
         if not m:
             problems.append(f"'## {sec}' 섹션이 없습니다")
-        elif not re.search(r"(?m)^\s*[-*]\s+\S", m.group(1)):
+        elif not _has_bullet(m.group(1)):
             problems.append(f"'## {sec}' 섹션에 불릿이 없습니다")
     return problems
 
 
 def trunc(s: str, n: int) -> str:
+    """n자를 넘으면 잘라 내고 끝에 …를 붙인다."""
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
 def fix_commit(msg: str) -> str:
-    lines = [l.rstrip() for l in msg.splitlines()] or [""]
+    """제목 길이와 빈 줄, 줄 끝 공백을 규칙에 맞게 고친다."""
+    lines = [line.rstrip() for line in msg.splitlines()] or [""]
     title = trunc(lines[0], COMMIT_TITLE_MAX)
     body = "\n".join(lines[1:]).strip()
     return f"{title}\n\n{body}" if body else title
 
 
 def fix_pr(title: str, body: str):
+    """제목 길이를 맞추고 빠진 섹션과 불릿을 채운다."""
     title = trunc(
         title.splitlines()[0] if title else "chore: 변경 사항 정리",
         PR_TITLE_MAX,
     )
     for sec in PR_SECTIONS:
-        m = re.search(
-            rf"(?mi)^##\s*{re.escape(sec)}\s*$([\s\S]*?)(?=^##\s|\Z)", body
-        )
+        m = _find_section(body, sec)
         if not m:
             body += f"\n\n## {sec}\n- (내용 보완 필요)"
-        elif not re.search(r"(?m)^\s*[-*]\s+\S", m.group(1)):
+        elif not _has_bullet(m.group(1)):
             body = body.replace(
                 m.group(0), m.group(0).rstrip() + "\n- (내용 보완 필요)"
             )
@@ -340,6 +368,7 @@ def fix_pr(title: str, body: str):
 
 # ---- 명령 ------------------------------------------------------------------
 def generate(cmd, status, diff, branch, args, truncated):
+    """AI로 초안을 만든다. 형식에 어긋나면 한 번만 다시 요청한다."""
     system = COMMIT_SYSTEM if cmd == "commit" else PR_SYSTEM
     messages = [
         {"role": "system", "content": system},
@@ -378,6 +407,7 @@ def generate(cmd, status, diff, branch, args, truncated):
 
 
 def main(argv=None) -> int:
+    """옵션을 읽고 초안을 만들어 출력한다. 종료 코드를 반환한다."""
     p = argparse.ArgumentParser(
         prog="main.py",
         description="AI 커밋 메시지/PR 초안 생성기 (solar-pro3 전용)",
@@ -413,7 +443,8 @@ def main(argv=None) -> int:
             return 0
         info(f"현재 브랜치: {branch}")
         info(
-            f"Git status 수집 완료: {len(status.splitlines())}개 파일 변경 감지"
+            f"Git status 수집 완료: {len(status.splitlines())}개 "
+            "파일 변경 감지"
         )
         info(f"Git diff 수집 완료: {len(diff.splitlines())}줄")
         truncated = False
@@ -422,7 +453,8 @@ def main(argv=None) -> int:
             diff, truncated = limit_diff(diff, args.max_files, args.max_lines)
             status = mask(status)
             info(
-                f"safe-mode: 마스킹 적용, 최대 {args.max_files}파일/{args.max_lines}줄"
+                "safe-mode: 마스킹 적용, 최대 "
+                f"{args.max_files}파일/{args.max_lines}줄"
                 f"{' (일부 잘림)' if truncated else ''}"
             )
         get_api_key()
