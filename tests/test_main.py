@@ -1,14 +1,25 @@
-import sys, pathlib
+import pathlib
+import sys
+
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 from datetime import datetime, timezone
+
 import pytest
+
 import main
+
 # 1
+
 
 def test_mask():
     t = "key=sk-abcdefghijklmnopqrst a@b.com 010-1234-5678 password = hunter2222"
     m = main.mask(t)
-    assert "sk-abc" not in m and "a@b.com" not in m and "1234-5678" not in m and "hunter" not in m
+    assert (
+        "sk-abc" not in m
+        and "a@b.com" not in m
+        and "1234-5678" not in m
+        and "hunter" not in m
+    )
 
 
 def test_limit_diff():
@@ -20,7 +31,10 @@ def test_limit_diff():
 
 
 def test_validate_and_fix_pr():
-    assert main.validate_pr("t", "## Why\n- a\n## What\n- b\n## How to Test\n- c") == []
+    assert (
+        main.validate_pr("t", "## Why\n- a\n## What\n- b\n## How to Test\n- c")
+        == []
+    )
     title, body = main.fix_pr("x" * 100, "## Why\n- a")
     assert len(title) <= 80 and not main.validate_pr(title, body)
 
@@ -41,6 +55,7 @@ def test_expiry(monkeypatch):
         @classmethod
         def now(cls, tz=None):
             return datetime(2027, 4, 2, tzinfo=timezone.utc)
+
     monkeypatch.setattr(main, "datetime", FakeDT)
     with pytest.raises(main.GenError):
         main.ensure_model_allowed("solar-pro3")
